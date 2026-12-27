@@ -1,0 +1,46 @@
+<!-- File: index.html -->
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>消化すごろく｜東京大学医学部 五月祭</title>
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>🍽️ 消化すごろく</h1>
+      <span class="sub">東京大学医学部 五月祭企画</span>
+      <button id="resetBtn" class="ghost">最初から</button>
+    </header>
+
+    <main class="layout">
+      <section class="board-wrap">
+        <svg id="board" aria-label="体内マップ"></svg>
+      </section>
+      <aside class="side">
+        <div id="status" class="status"></div>
+        <div class="dice-row">
+          <button id="rollBtn" class="primary">🎲 サイコロをふる</button>
+          <span id="dice" class="dice">🎲</span>
+        </div>
+        <div id="players" class="players"></div>
+        <div id="info" class="info">マスをタップすると解説が出ます</div>
+        <div id="log" class="log"></div>
+      </aside>
+    </main>
+
+    <div id="setup" class="overlay">
+      <div class="setup-box">
+        <h2>ロールを選ぼう（1〜5人）</h2>
+        <p>
+          選んだ順にプレイします。ロールごとに通る臓器とマスの効果が違います。
+        </p>
+        <div id="roleList" class="role-list"></div>
+        <button id="startBtn" class="primary" disabled>ゲーム開始</button>
+      </div>
+    </div>
+
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>
