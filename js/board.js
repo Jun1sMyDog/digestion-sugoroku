@@ -1,249 +1,206 @@
 // File: js/board.js
+// 体内マップをSVGで描く
+// drawBoard   : 盤面（線・マス）とコマを作る（手番が変わるたび）
+// placeTokens : コマの位置だけを動かす（アニメーション中に何度も呼ぶ）
+// renderBubbles / clearBubbles : コマが乗っているマスの吹き出し
 import { NODES } from "./data/nodes.js";
 import { ROLES } from "./data/roles.js";
 import { fxFor, parseFx } from "./engine.js";
 
 const NS = "http://www.w3.org/2000/svg";
+const VIEW_W = 162;
+const VIEW_H = 102;
 
-function svgEl(tag, attrs = {}) {
-  const el = document.createElementNS(NS, tag);
+let tokenEls = [];
+let bubbleLayer = null;
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
-    el.setAttribute(k, v);
+    e.setAttribute(k, v);
   }
-  return el;
+  parent.appendChild(e);
+  return e;
 }
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function tokenOffset(i) {
-  const offsets = [
-    [0, 0],
-    [1.6, -1.3],
-    [-1.6, 1.3],
-    [1.6, 1.3],
-    [-1.6, -1.3],
-  ];
-  return offsets[i % offsets.length];
-}
-
-function tokenPos(roleKey, pos, playerIndex) {
-  const role = ROLES[roleKey];
-  const nodeId = role.path[pos];
-  const node = NODES[nodeId];
-  const [dx, dy] = tokenOffset(playerIndex);
-  return {
-    x: node.x + dx,
-    y: node.y + dy,
-  };
-}
-
-function setTranslate(el, x, y) {
-  el.setAttribute("transform", `translate(${x} ${y})`);
-}
-
-function tween(el, from, to, duration = 140) {
-  return new Promise((resolve) => {
-    const start = performance.now();
-
-    function ease(t) {
-      return t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
-    }
-
-    function frame(now) {
-      const t = Math.min(1, (now - start) / duration);
-      const e = ease(t);
-      const x = from.x + (to.x - from.x) * e;
-      const y = from.y + (to.y - from.y) * e;
-      setTranslate(el, x, y);
-
-      if (t < 1) requestAnimationFrame(frame);
-      else resolve();
-    }
-
-    requestAnimationFrame(frame);
-  });
-}
-
-function nodeBadge(fx) {
-  if (!fx) return "";
+function badgeText(fx) {
   if (fx.type === "card") return "🃏";
   if (fx.type === "skip") return "💤";
   return fx.v > 0 ? `+${fx.v}` : `${fx.v}`;
 }
 
-function roleColor(roleId) {
-  return ROLES[roleId]?.color ?? "#4f7cff";
+function nodeAt(game, i, pos) {
+  return NODES[ROLES[game.players[i].role].path[pos]];
 }
 
-export function createBoard(svg, onNodeClick = () => {}) {
+// 同じマスにいてもコマが重ならないよう、横に少しずらす
+function tokenXY(game, i, pos) {
+  const node = nodeAt(game, i, pos);
+  const n = game.players.length;
+  return [node.x + (i - (n - 1) / 2) * 1.8, node.y - 3.4];
+}
+
+export function drawBoard(svg, game, display, onNodeClick) {
   svg.innerHTML = "";
-  svg.setAttribute("viewBox", "0 0 162 102");
-  svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  svg.setAttribute("viewBox", `0 0 ${VIEW_W} ${VIEW_H}`);
+  const focus = game.current.role;
+  const onPath = new Set(ROLES[focus].path);
 
-  const lineLayer = svgEl("g", { class: "board-layer board-layer--lines" });
-  const nodeLayer = svgEl("g", { class: "board-layer board-layer--nodes" });
-  const tokenLayer = svgEl("g", { class: "board-layer board-layer--tokens" });
-
-  svg.appendChild(lineLayer);
-  svg.appendChild(nodeLayer);
-  svg.appendChild(tokenLayer);
-
-  const lineEls = new Map();
-  const nodeEls = new Map();
-  const tokenEls = [];
-
-  for (const [roleId, role] of Object.entries(ROLES)) {
+  // 1) ルートの線（手番のロールを強調）
+  const edges = el("g", {}, svg);
+  for (const [key, role] of Object.entries(ROLES)) {
     const pts = role.path
       .map((id) => `${NODES[id].x},${NODES[id].y}`)
       .join(" ");
-    const poly = svgEl("polyline", {
-      points: pts,
-      fill: "none",
-      stroke: role.color,
-      class: "routeLine",
-    });
-    lineLayer.appendChild(poly);
-    lineEls.set(roleId, poly);
+    el(
+      "polyline",
+      {
+        points: pts,
+        stroke: role.color,
+        class: "edge" + (key === focus ? " focus" : ""),
+      },
+      edges,
+    );
   }
 
+  // 2) マス
   for (const node of Object.values(NODES)) {
-    const g = svgEl("g", { class: `node region-${node.region}` });
-    g.dataset.nodeId = node.id;
+    const g = el(
+      "g",
+      {
+        class: "node" + (onPath.has(node.id) ? "" : " dim"),
+        transform: `translate(${node.x} ${node.y})`,
+      },
+      svg,
+    );
+    el("circle", { r: node.icon ? 3 : 2.4, class: `region-${node.region}` }, g);
 
-    const circle = svgEl("circle", {
-      cx: node.x,
-      cy: node.y,
-      r: 2.6,
-    });
-
-    const label = svgEl("text", {
-      x: node.x,
-      y: node.y + 4.8,
-      class: "label",
-    });
-    label.textContent = node.name;
-
-    const badge = svgEl("text", {
-      x: node.x + 2.2,
-      y: node.y - 2.0,
-      class: "badge",
-    });
-
-    g.appendChild(circle);
-    g.appendChild(label);
-    g.appendChild(badge);
-
-    g.addEventListener("click", () => onNodeClick(node));
-    nodeLayer.appendChild(g);
-
-    nodeEls.set(node.id, { g, circle, label, badge });
-  }
-
-  function ensureTokens(game) {
-    while (tokenEls.length < game.players.length) {
-      const idx = tokenEls.length;
-      const g = svgEl("g", { class: "token" });
-      const ring = svgEl("circle", { cx: 0, cy: 0, r: 2.15 });
-      const inner = svgEl("circle", {
-        cx: 0,
-        cy: 0,
-        r: 1.55,
-        class: "token__inner",
-      });
-      const text = svgEl("text", {
-        x: 0,
-        y: 0.28,
-        class: "token__text",
-      });
-
-      g.appendChild(ring);
-      g.appendChild(inner);
-      g.appendChild(text);
-      tokenLayer.appendChild(g);
-
-      tokenEls.push({
+    if (node.icon) {
+      const img = el(
+        "image",
+        {
+          href: `assets/icons/${node.icon}.svg`,
+          x: -2,
+          y: -2,
+          width: 4,
+          height: 4,
+        },
         g,
-        ring,
-        inner,
-        text,
-        index: idx,
-      });
+      );
+      img.addEventListener("error", () => img.remove());
     }
 
-    while (tokenEls.length > game.players.length) {
-      const t = tokenEls.pop();
-      t.g.remove();
+    const fx = parseFx(fxFor(node, focus));
+    if (fx && onPath.has(node.id)) {
+      const cls = fx.type === "move" ? (fx.v > 0 ? "plus" : "minus") : "";
+      const t = el("text", { x: 2.2, y: -2.2, class: `badge ${cls}` }, g);
+      t.textContent = badgeText(fx);
     }
+
+    const label = el("text", { y: 5, class: "label" }, g);
+    label.textContent = node.name;
+    g.addEventListener("click", () => onNodeClick(node));
   }
 
-  function syncTokens(game) {
-    ensureTokens(game);
+  // 3) 吹き出し用のレイヤー（コマより下・マスより上）
+  bubbleLayer = el("g", { class: "bubbles" }, svg);
 
-    game.players.forEach((p, i) => {
-      const token = tokenEls[i];
-      const pos = tokenPos(p.role, p.pos, i);
-      setTranslate(token.g, pos.x, pos.y);
-      token.text.textContent = ROLES[p.role].icon;
-      token.ring.setAttribute("fill", roleColor(p.role));
-      token.inner.setAttribute("fill", roleColor(p.role));
-      token.g.classList.toggle("is-current", i === game.turn && !game.winner);
-    });
+  // 4) コマ
+  const tokenLayer = el("g", {}, svg);
+  tokenEls = game.players.map((p, i) => {
+    const g = el(
+      "g",
+      { class: "token-g" + (i === game.turn && !game.winner ? " active" : "") },
+      tokenLayer,
+    );
+    const t = el("text", { class: "token" }, g);
+    t.textContent = ROLES[p.role].icon;
+    g.style.transition = "none"; // 最初の配置ではアニメーションしない
+    return { g, t };
+  });
+  placeTokens(game, display);
+  requestAnimationFrame(() => {
+    tokenEls.forEach(({ g }) => (g.style.transition = ""));
+  });
+}
+
+// display[i] = i番目のプレイヤーの「画面上の」位置
+export function placeTokens(game, display, hopIndex = -1) {
+  display.forEach((pos, i) => {
+    const [x, y] = tokenXY(game, i, pos);
+    tokenEls[i].g.style.transform = `translate(${x}px, ${y}px)`;
+    if (i === hopIndex) {
+      // ぴょんと跳ねる
+      tokenEls[i].t.animate(
+        [
+          { transform: "translateY(0)" },
+          { transform: "translateY(-2.5px)" },
+          { transform: "translateY(0)" },
+        ],
+        { duration: 260, easing: "ease-out" },
+      );
+    }
+  });
+}
+
+export function clearBubbles() {
+  if (bubbleLayer) bubbleLayer.innerHTML = "";
+}
+
+// コマが乗っているマスにだけ吹き出しを出す（手番のプレイヤーは大きく手前に）
+export function renderBubbles(game, display, activeIdx) {
+  clearBubbles();
+
+  // マスID → そこにいるプレイヤー番号の一覧
+  const groups = new Map();
+  display.forEach((pos, i) => {
+    const id = nodeAt(game, i, pos).id;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(i);
+  });
+
+  // 手番のプレイヤーがいるマスを最後に描く（＝一番手前）
+  const entries = [...groups.entries()].sort(
+    ([, a], [, b]) => a.includes(activeIdx) - b.includes(activeIdx),
+  );
+
+  for (const [id, idxs] of entries) {
+    const node = NODES[id];
+    const isActive = idxs.includes(activeIdx);
+    const W = isActive ? 42 : 30; // 盤面の座標単位での幅
+    const H = 26;
+    const above = node.y >= 30;
+    const x = Math.max(1, Math.min(VIEW_W - W - 1, node.x - W / 2));
+    const y = above
+      ? Math.max(0, node.y - 4.5 - H)
+      : Math.min(VIEW_H - H, node.y + 6.5);
+
+    const notes = idxs
+      .map((i) => {
+        const role = ROLES[game.players[i].role];
+        const fx = parseFx(fxFor(node, game.players[i].role));
+        return fx?.note ? `<div class="fx">${role.icon} ${fx.note}</div>` : "";
+      })
+      .join("");
+
+    // 小さすぎる文字がブラウザに拡大されないよう、10倍で作って0.1倍に縮める
+    const g = el(
+      "g",
+      { transform: `translate(${x} ${y}) scale(0.1)` },
+      bubbleLayer,
+    );
+    const fo = el(
+      "foreignObject",
+      { x: 0, y: 0, width: W * 10, height: H * 10 },
+      g,
+    );
+    fo.innerHTML = `
+      <div xmlns="http://www.w3.org/1999/xhtml" class="bubble-wrap ${above ? "above" : "below"}">
+        <div class="bubble ${isActive ? "" : "sub"}">
+          <b>${idxs.map((i) => ROLES[game.players[i].role].icon).join("")} ${node.name}</b>
+          <p>${node.desc}</p>
+          ${notes}
+        </div>
+      </div>`;
   }
-
-  function syncNodes(game, focusRole) {
-    const routeSet = focusRole ? new Set(ROLES[focusRole].path) : null;
-
-    for (const [nodeId, refs] of nodeEls.entries()) {
-      const onRoute = routeSet ? routeSet.has(nodeId) : true;
-      refs.g.classList.toggle("dim", !!routeSet && !onRoute);
-
-      const node = NODES[nodeId];
-      const fx = focusRole ? parseFx(fxFor(node, focusRole)) : null;
-      refs.badge.textContent = onRoute ? nodeBadge(fx) : "";
-      refs.badge.classList.toggle("show", !!(onRoute && fx));
-    }
-
-    for (const [roleId, line] of lineEls.entries()) {
-      const focused = !focusRole || roleId === focusRole;
-      line.classList.toggle("focus", focused);
-      line.style.opacity = focused ? "0.95" : "0.16";
-      line.style.strokeWidth = focused ? "1.8" : "0.9";
-    }
-  }
-
-  function sync(game, focusRole = game?.current?.role) {
-    if (!game) {
-      syncNodes(null, null);
-      for (const token of tokenEls) token.g.remove();
-      tokenEls.length = 0;
-      return;
-    }
-
-    syncNodes(game, focusRole);
-    syncTokens(game);
-  }
-
-  async function animatePath(playerIndex, roleKey, from, to, stepMs = 120) {
-    if (!tokenEls[playerIndex]) return;
-
-    if (from === to) {
-      const pos = tokenPos(roleKey, to, playerIndex);
-      setTranslate(tokenEls[playerIndex].g, pos.x, pos.y);
-      return;
-    }
-
-    const step = to > from ? 1 : -1;
-    for (let p = from + step; p !== to + step; p += step) {
-      const start = tokenPos(roleKey, p - step, playerIndex);
-      const end = tokenPos(roleKey, p, playerIndex);
-      await tween(tokenEls[playerIndex].g, start, end, stepMs);
-    }
-  }
-
-  return {
-    sync,
-    animatePath,
-  };
 }

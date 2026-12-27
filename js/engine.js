@@ -1,162 +1,166 @@
-// File: js/engine.js
-import { NODES } from "./data/nodes.js";
-import { ROLES } from "./data/roles.js";
-import { CARDS } from "./data/cards.js";
+/* File: css/style.css（末尾に追加） */
 
-export function fxFor(node, roleKey) {
-  return node.fx?.[roleKey] ?? node.fx?.["*"] ?? null;
+/* ===== 盤面：バナーを重ねるための基準 ===== */
+.board-wrap {
+  position: relative;
 }
 
-export function parseFx(entry) {
-  if (!entry) return null;
-  const [code, note = ""] = entry;
-
-  if (code === "C") return { type: "card", note };
-  if (code === "S") return { type: "skip", note };
-
-  return { type: "move", v: Number(code), note };
+/* ===== コマ ===== */
+.token-g {
+  transition: transform 0.25s ease-out;
 }
 
-function shuffle(arr, rng) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
+.token-g.active .token {
+  filter: drop-shadow(0 0 0.6px #c0392b) drop-shadow(0 0 0.6px #c0392b);
 }
 
-export class Game {
-  constructor(roleKeys, { rng = Math.random } = {}) {
-    this.rng = rng;
-    this.players = roleKeys.map((role) => ({
-      role,
-      pos: 0,
-      skip: 0,
-    }));
-    this.turn = 0;
-    this.winner = null;
-    this.deck = [];
+/* ===== 吹き出し（マスの説明） ===== */
+.bubbles {
+  pointer-events: none;
+}
+
+.bubble-wrap {
+  width: 100%;
+  height: 100%;
+  display: flex;
+}
+
+.bubble-wrap.above {
+  align-items: flex-end;
+}
+
+.bubble-wrap.below {
+  align-items: flex-start;
+}
+
+.bubble {
+  background: rgba(255, 255, 255, 0.96);
+  border: 3px solid #e67e22;
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #333;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+  animation: bubble-in 0.3s ease-out;
+}
+
+.bubble.sub {
+  font-size: 12px;
+  border-width: 2px;
+  border-color: #bbb;
+  opacity: 0.85;
+}
+
+.bubble b {
+  font-size: 1.1em;
+}
+
+.bubble p {
+  margin: 4px 0 0;
+}
+
+.bubble .fx {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed #ccc;
+  font-weight: bold;
+}
+
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
   }
-
-  get current() {
-    return this.players[this.turn];
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
+}
 
-  nodeOf(p) {
-    const nodeId = ROLES[p.role].path[p.pos];
-    return NODES[nodeId];
+/* ===== 盤面中央のバナー ===== */
+.banner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  min-width: 260px;
+  max-width: 80%;
+  padding: 14px 22px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.97);
+  border: 4px solid #c0392b;
+  text-align: center;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.banner.show {
+  visibility: visible;
+  animation: banner-pop 0.35s ease-out forwards;
+}
+
+.banner-main {
+  font-size: 1.8rem;
+  font-weight: bold;
+}
+
+.banner-sub {
+  font-size: 0.95rem;
+  margin-top: 4px;
+}
+
+.banner.good { border-color: #27ae60; }
+.banner.bad { border-color: #c0392b; }
+.banner.card { border-color: #e67e22; background: #fff7ec; }
+.banner.rest { border-color: #5d6dbe; }
+.banner.win { border-color: #d4ac0d; background: #fffbe6; }
+
+@keyframes banner-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.7);
   }
-
-  lastIndex(p) {
-    return ROLES[p.role].path.length - 1;
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
   }
+}
 
-  move(p, d) {
-    p.pos = Math.max(0, Math.min(this.lastIndex(p), p.pos + d));
-  }
+/* ===== サイコロ ===== */
+.dice {
+  display: inline-block;
+}
 
-  drawCard() {
-    if (this.deck.length === 0) {
-      this.deck = shuffle(CARDS, this.rng);
-    }
-    return this.deck.pop();
-  }
+.dice.rolling {
+  animation: dice-shake 0.15s linear infinite;
+}
 
-  nextTurn() {
-    this.turn = (this.turn + 1) % this.players.length;
-  }
+.dice.landed {
+  animation: dice-land 0.4s ease-out;
+}
 
-  step(dice = null) {
-    const events = [];
-    events.playerIndex = this.turn;
-    events.dice = dice ?? 1 + Math.floor(this.rng() * 6);
+@keyframes dice-shake {
+  0% { transform: rotate(0deg) translateY(0); }
+  25% { transform: rotate(15deg) translateY(-4px); }
+  50% { transform: rotate(0deg) translateY(0); }
+  75% { transform: rotate(-15deg) translateY(-4px); }
+  100% { transform: rotate(0deg) translateY(0); }
+}
 
-    if (this.winner) return events;
+@keyframes dice-land {
+  0% { transform: scale(1.6); }
+  100% { transform: scale(1); }
+}
 
-    const pIndex = this.turn;
-    const p = this.current;
+/* ===== カード表示時の右側の欄 ===== */
+.info.card-pop {
+  animation: card-flip 0.5s ease-out;
+}
 
-    if (p.skip > 0) {
-      p.skip -= 1;
-      events.push({
-        type: "rest",
-        playerIndex: pIndex,
-        role: p.role,
-      });
-      this.nextTurn();
-      return events;
-    }
-
-    const roll = events.dice;
-    const from0 = p.pos;
-    this.move(p, roll);
-
-    events.push({
-      type: "dice",
-      v: roll,
-      from: from0,
-      to: p.pos,
-      node: this.nodeOf(p),
-      playerIndex: pIndex,
-      role: p.role,
-    });
-
-    if (p.pos < this.lastIndex(p)) {
-      const fx = parseFx(fxFor(this.nodeOf(p), p.role));
-
-      if (fx?.type === "move") {
-        const from1 = p.pos;
-        this.move(p, fx.v);
-
-        events.push({
-          type: "move",
-          v: fx.v,
-          note: fx.note,
-          from: from1,
-          to: p.pos,
-          node: this.nodeOf(p),
-          playerIndex: pIndex,
-          role: p.role,
-        });
-      } else if (fx?.type === "skip") {
-        p.skip = 1;
-        events.push({
-          type: "skip",
-          note: fx.note,
-          playerIndex: pIndex,
-          role: p.role,
-        });
-      } else if (fx?.type === "card") {
-        const card = this.drawCard();
-        const v = card.e[p.role] || 0;
-        const from2 = p.pos;
-        this.move(p, v);
-
-        events.push({
-          type: "card",
-          card,
-          v,
-          from: from2,
-          to: p.pos,
-          node: this.nodeOf(p),
-          playerIndex: pIndex,
-          role: p.role,
-        });
-      }
-    }
-
-    if (p.pos >= this.lastIndex(p)) {
-      this.winner = p;
-      events.push({
-        type: "win",
-        playerIndex: pIndex,
-        role: p.role,
-      });
-    } else {
-      this.nextTurn();
-    }
-
-    return events;
-  }
+@keyframes card-flip {
+  from { transform: rotateY(90deg); }
+  to { transform: rotateY(0deg); }
 }
