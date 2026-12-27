@@ -279,3 +279,7 @@ body {
     overflow-y: auto;
   }
 }
+
+:root {
+  --accent: #e67e22;
+}
